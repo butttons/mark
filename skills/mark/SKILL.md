@@ -50,13 +50,16 @@ mark open Calculator
 
 ## Safety rules (non-negotiable)
 
-1. **Human override (`paused_by_user` / `aborted_by_user`)**:
-   - The moment any tool returns `paused_by_user` or `aborted_by_user`, **STOP
-     IMMEDIATELY**.
-   - Do **not** retry, do **not** call `mark_resume` on your own, and do **not**
-     fall back to raw AppleScript/CGEvent workarounds.
-   - Report what happened and wait for the user to explicitly confirm before
-     calling `mark_resume`.
+1. **Human override (`paused_by_user` / `aborted_by_user` / `human_resume_required`)**:
+   - The moment any tool returns `paused_by_user`, `aborted_by_user`, or
+     `human_resume_required`, **STOP IMMEDIATELY**.
+   - All Mark tools (including `mark_see`, `mark_pick`, `mark_verify`, and
+     `mark_guard`) are blocked while halted, and MCP agents **cannot**
+     self-resume a physical human stop (`mark_resume` will return
+     `human_resume_required`).
+   - Do **not** retry and do **not** fall back to raw AppleScript/CGEvent
+     workarounds. Ask the user to resume from **Mark menu bar → Resume Agent
+     Control** (or `mark resume` in their own terminal).
 2. **Destructive guardrail (`destructive_action_blocked`)**:
    - When the optional System-1 decision model is enabled, `click` / `type` /
      `key` run a pre-flight check for irreversible, financial, or external-send

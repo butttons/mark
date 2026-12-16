@@ -352,6 +352,7 @@ public struct RPCRequest: Codable, Equatable, Sendable {
     public var confirm: Bool?
     public var expected: String?
     public var refresh: Bool?
+    public var humanConfirmed: Bool?
 
     public init(id: String = UUID().uuidString, command: String,
                 app: String? = nil, scope: ObserveScope? = nil,
@@ -366,7 +367,8 @@ public struct RPCRequest: Codable, Equatable, Sendable {
                 window: String? = nil, urlOrApp: String? = nil,
                 label: String? = nil, forceCGEvent: Bool? = nil,
                 intent: String? = nil, confirm: Bool? = nil,
-                expected: String? = nil, refresh: Bool? = nil) {
+                expected: String? = nil, refresh: Bool? = nil,
+                humanConfirmed: Bool? = nil) {
         self.id = id
         self.command = command
         self.app = app
@@ -396,6 +398,7 @@ public struct RPCRequest: Codable, Equatable, Sendable {
         self.confirm = confirm
         self.expected = expected
         self.refresh = refresh
+        self.humanConfirmed = humanConfirmed
     }
 }
 
@@ -541,17 +544,20 @@ public struct KeyCombo: Equatable, Sendable {
 public enum SafetyError: Error, Equatable, Sendable {
     case pausedByUser(String)
     case abortedByUser(String)
+    case humanResumeRequired(String)
 
     public var code: String {
         switch self {
         case .pausedByUser: return "paused_by_user"
         case .abortedByUser: return "aborted_by_user"
+        case .humanResumeRequired: return "human_resume_required"
         }
     }
 
     public var message: String {
         switch self {
-        case .pausedByUser(let m), .abortedByUser(let m): return m
+        case .pausedByUser(let m), .abortedByUser(let m), .humanResumeRequired(let m):
+            return m
         }
     }
 }
@@ -569,13 +575,14 @@ public final class SafetyGate: @unchecked Sendable {
     private var _state: ControlState = .idle
     private var _reason: String?
     private var _currentAction: String?
+    private var _requiresHumanResume: Bool = false
     private var _lastEsc: Date?
     private var _mouseAnchor: CGPoint?
     private var _syntheticPoint: CGPoint?
     private var _syntheticAt: Date?
 
     public init(pauseOnMouseMove: Bool = true, doubleEscAbort: Bool = true,
-                mouseMoveThreshold: CGFloat = 10, doubleEscWindow: TimeInterval = 0.45) {
+                mouseMoveThreshold: CGFloat = 10, doubleEscWindow: TimeInterval = 0.65) {
         self.pauseOnMouseMove = pauseOnMouseMove
         self.doubleEscAbort = doubleEscAbort
         self.mouseMoveThreshold = mouseMoveThreshold
@@ -601,6 +608,12 @@ public final class SafetyGate: @unchecked Sendable {
         return _currentAction
     }
 
+    public var requiresHumanResume: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return _requiresHumanResume
+    }
+
     public func noteSyntheticEvent(at point: CGPoint?, now: Date = Date()) {
         lock.lock()
         if let point {
@@ -608,6 +621,13 @@ public final class SafetyGate: @unchecked Sendable {
             _syntheticAt = now
         }
         lock.unlock()
+    }
+
+    /// Keyboard events only carry Mark's synthetic tag; never match them
+    /// against `_syntheticPoint` (which is the mouse cursor position) or a
+    /// physical Esc right after a synthetic click gets silently dropped.
+    public func isSyntheticKeyEvent(userData: Int64) -> Bool {
+        userData == Self.syntheticUserData
     }
 
     public func isSyntheticEvent(userData: Int64, location: CGPoint?, now: Date = Date()) -> Bool {
@@ -693,6 +713,7 @@ public final class SafetyGate: @unchecked Sendable {
         }
         _state = .paused
         _reason = "Paused — mouse moved"
+        _requiresHumanResume = true
         _currentAction = nil
         _mouseAnchor = nil
         let callback = onStateChange
@@ -715,6 +736,7 @@ public final class SafetyGate: @unchecked Sendable {
             if elapsed >= 0, elapsed <= doubleEscWindow {
                 _state = .aborted
                 _reason = "Stopped — double-Esc"
+                _requiresHumanResume = true
                 _currentAction = nil
                 _lastEsc = nil
                 _mouseAnchor = nil
@@ -735,6 +757,7 @@ public final class SafetyGate: @unchecked Sendable {
         lock.lock()
         _state = .paused
         _reason = reason
+        _requiresHumanResume = false
         _currentAction = nil
         _mouseAnchor = nil
         let callback = onStateChange
@@ -744,10 +767,11 @@ public final class SafetyGate: @unchecked Sendable {
         callback?(state, pausedReason)
     }
 
-    public func manualStop(reason: String = "Stopped by user") {
+    public func manualStop(reason: String = "Stopped by user", requiresHumanResume: Bool = true) {
         lock.lock()
         _state = .aborted
         _reason = reason
+        _requiresHumanResume = requiresHumanResume
         _currentAction = nil
         _lastEsc = nil
         _mouseAnchor = nil
@@ -758,15 +782,27 @@ public final class SafetyGate: @unchecked Sendable {
         callback?(state, reason)
     }
 
-    public func resume() {
+    @discardableResult
+    public func tryResume(humanConfirmed: Bool) -> Result<Void, SafetyError> {
         lock.lock()
+        if (_state == .paused || _state == .aborted), _requiresHumanResume, !humanConfirmed {
+            let msg = _reason ?? "Stopped by user"
+            lock.unlock()
+            return .failure(.humanResumeRequired(msg))
+        }
         _state = .idle
         _reason = nil
+        _requiresHumanResume = false
         _currentAction = nil
         _lastEsc = nil
         _mouseAnchor = nil
         let callback = onStateChange
         lock.unlock()
         callback?(.idle, nil)
+        return .success(())
+    }
+
+    public func resume() {
+        _ = tryResume(humanConfirmed: true)
     }
 }

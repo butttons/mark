@@ -105,6 +105,7 @@ func printJSON<T: Encodable>(_ value: T) {
 }
 
 func normalizeCode(_ raw: String) -> String {
+    if raw.contains("human_resume_required") { return "human_resume_required" }
     if raw.contains("paused_by_user") { return "paused_by_user" }
     if raw.contains("aborted_by_user") { return "aborted_by_user" }
     return raw
@@ -112,10 +113,12 @@ func normalizeCode(_ raw: String) -> String {
 
 func errorGuidance(for code: String) -> String? {
     switch code {
+    case "human_resume_required":
+        return "Agent control was stopped by the user. Automated tools cannot self-resume a human stop. Resume from the Mark menu bar or run 'mark resume' in an interactive terminal."
     case "paused_by_user":
-        return "Agent control is paused. Stop and check in with the user before continuing. Resume from the mark menu bar or with: mark resume"
+        return "Agent control is paused by the user. Stop and check in with the user — they can resume from the Mark menu bar or an interactive terminal."
     case "aborted_by_user":
-        return "Agent control was stopped by the user. Stop immediately and ask the user before continuing. Resume from the mark menu bar or with: mark resume"
+        return "Agent control was stopped by the user. Stop immediately and check in with the user — they can resume from the Mark menu bar or an interactive terminal."
     case "ax_not_trusted":
         return "Accessibility permission is missing. Grant it in System Settings → Privacy & Security → Accessibility for Mark and your terminal."
     case "daemon_not_running":
@@ -182,6 +185,7 @@ func sendRPC(_ req: RPCRequest, action: String, timeout: TimeInterval = 30) -> R
 func interruptedCode(in res: RPCResponse) -> String? {
     let candidates: [String?] = [res.act?.error, res.act?.summary, res.error]
     for candidate in candidates.compactMap({ $0 }) {
+        if candidate.contains("human_resume_required") { return "human_resume_required" }
         if candidate.contains("paused_by_user") { return "paused_by_user" }
         if candidate.contains("aborted_by_user") { return "aborted_by_user" }
     }
@@ -749,7 +753,9 @@ case "stop":
 
 case "resume":
     _ = parseCLIArgs(cliArgs, action: "resume")
-    let res = sendRPC(RPCRequest(command: "resume"), action: "resume", timeout: 10)
+    let humanTTY = isatty(STDIN_FILENO) != 0
+    let res = sendRPC(RPCRequest(command: "resume", humanConfirmed: humanTTY),
+                      action: "resume", timeout: 10)
     emitAct(res, action: "resume")
 
 case "status":

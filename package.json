@@ -1,7 +1,7 @@
 {
   "name": "@butttons/pi-mark",
-  "version": "0.2.3",
-  "description": "Visible macOS computer use for Pi — observe and control apps through the Mark daemon with a live agent cursor, target highlights, and human override safety",
+  "version": "0.2.4",
+  "description": "Visible macOS computer use for Pi \u2014 observe and control apps through the Mark daemon with a live agent cursor, target highlights, and human override safety",
   "keywords": [
     "pi-package"
   ],

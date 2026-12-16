@@ -18,15 +18,19 @@ private func tapCallback(
         return Unmanaged.passUnretained(event)
     }
     let userData = event.getIntegerValueField(.eventSourceUserData)
-    let location = event.location
-    // Ignore Mark's own synthetic events.
-    if daemon.safetyGate.isSyntheticEvent(userData: userData, location: location) {
-        return Unmanaged.passUnretained(event)
-    }
     switch type {
     case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
+        let location = event.location
+        if daemon.safetyGate.isSyntheticEvent(userData: userData, location: location) {
+            return Unmanaged.passUnretained(event)
+        }
         _ = daemon.safetyGate.handlePhysicalMouseMove(to: location)
     case .keyDown:
+        // Never compare keyboard events against mouse synthetic point —
+        // a physical Esc right after a synthetic click would otherwise be dropped.
+        if daemon.safetyGate.isSyntheticKeyEvent(userData: userData) {
+            return Unmanaged.passUnretained(event)
+        }
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         let flags = event.flags
         let modifiersEmpty = !flags.contains(.maskCommand)
@@ -62,6 +66,8 @@ class Daemon: NSObject, NSApplicationDelegate {
     var settings: SettingsWindow?
     var onboarding: OnboardingWindow?
     var eventTap: CFMachPort?
+    private var eventTapThread: Thread?
+    private var eventTapRunLoop: CFRunLoop?
     var beaconTimer: Timer?
     var rpcPollTimer: Timer?
 
@@ -114,6 +120,10 @@ class Daemon: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         beaconTimer?.invalidate()
         rpcPollTimer?.invalidate()
+        if let rl = eventTapRunLoop {
+            CFRunLoopStop(rl)
+            eventTapRunLoop = nil
+        }
         safetyGate.onStateChange = nil
         HighlightHider.setHidden = nil
     }
@@ -154,8 +164,12 @@ class Daemon: NSObject, NSApplicationDelegate {
 
     // MARK: event tap
 
+    /// Dedicated high-priority RunLoop thread for the passive safety event tap.
+    /// Keeping it off the main thread guarantees double-Esc and mouse-move
+    /// overrides fire with sub-ms latency even when AX.observe() or ScreenCap
+    /// pegs the main thread under heavy MCP load.
     func installEventTap() {
-        guard eventTap == nil else { return }
+        guard eventTap == nil, eventTapThread == nil else { return }
         guard AX.isTrusted() else { return }
         let mask = CGEventMask(1 << CGEventType.mouseMoved.rawValue)
             | CGEventMask(1 << CGEventType.leftMouseDragged.rawValue)
@@ -171,9 +185,19 @@ class Daemon: NSObject, NSApplicationDelegate {
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else { return }
         eventTap = tap
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        let thread = Thread { [weak self] in
+            guard let self else { return }
+            let rl = CFRunLoopGetCurrent()
+            self.eventTapRunLoop = rl
+            let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+            CFRunLoopAddSource(rl, source, .commonModes)
+            CGEvent.tapEnable(tap: tap, enable: true)
+            CFRunLoopRun()
+        }
+        thread.name = "com.mark.safety-event-tap"
+        thread.qualityOfService = .userInteractive
+        eventTapThread = thread
+        thread.start()
     }
 
     // MARK: safety state wiring
@@ -183,6 +207,7 @@ class Daemon: NSObject, NSApplicationDelegate {
             guard let self else { return }
             switch state {
             case .paused:
+                self.engine.abortPending(error: .pausedByUser(reason ?? "Paused — mouse moved"))
                 self.stage.clear(keepCursorBriefly: true)
                 let text = reason ?? "Paused — mouse moved"
                 let confirmation = text.hasPrefix("Confirm destructive action")
@@ -190,16 +215,17 @@ class Daemon: NSObject, NSApplicationDelegate {
                     self.pill.show(state: .paused,
                                    text: text,
                                    hint: confirmation ? "Confirm with user, then resume"
-                                                      : "Resume in menu bar or mark resume",
-                                   autoHideAfter: confirmation ? nil : TimeInterval(4))
+                                                      : "Resume in Mark menu bar",
+                                   autoHideAfter: confirmation ? nil : TimeInterval(5))
                 }
             case .aborted:
+                self.engine.abortPending(error: .abortedByUser(reason ?? "Stopped — double-Esc"))
                 self.stage.clear(keepCursorBriefly: false)
                 if self.config.showActionPill {
                     self.pill.show(state: .aborted,
                                    text: reason ?? "Stopped — double-Esc",
-                                   hint: "Resume in menu bar or mark resume",
-                                   autoHideAfter: 4)
+                                   hint: "Resume in Mark menu bar",
+                                   autoHideAfter: 5)
                 }
             case .idle, .acting:
                 break

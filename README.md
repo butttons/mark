@@ -51,7 +51,7 @@ Download directly from [mark.butttons.dev/mark.dmg](https://mark.butttons.dev/ma
 or grab the latest GitHub Release with `SHA256SUMS` verification:
 
 ```sh
-VER="0.2.3"
+VER="0.2.4"
 curl -fsSLO "https://github.com/butttons/mark/releases/download/v${VER}/mark-${VER}-macos-arm64.dmg"
 curl -fsSLO "https://github.com/butttons/mark/releases/download/v${VER}/SHA256SUMS"
 
@@ -188,10 +188,13 @@ The human override safety gate is always active:
 - **Move the physical mouse** during an action → control pauses immediately
   (`paused_by_user`). Synthetic events carry `0x4D41524B` so Mark never pauses
   on itself.
-- **Double-press `Esc`** within 450 ms → control hard-stops (`aborted_by_user`).
+- **Double-press `Esc`** within 650 ms → control hard-stops (`aborted_by_user`)
+  and flushes any queued actions.
+- **Human-only unlock** — MCP agents and non-interactive subprocesses cannot
+  self-resume a physical stop (`human_resume_required`). Only clicking
+  **Resume Agent Control** in the Mark menu bar or running `mark resume` in an
+  interactive terminal unlocks control.
 - **Menu bar → Emergency Stop** or `mark stop` stops immediately.
-- **Menu bar → Resume Agent Control** or `mark resume` re-enables control — run
-  it only after the user explicitly confirms.
 
 When interrupted, `mark` exits non-zero with `paused_by_user` /
 `aborted_by_user`, and MCP / Pi tools return `isError: true` telling the model

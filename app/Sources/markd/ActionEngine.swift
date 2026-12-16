@@ -54,6 +54,38 @@ final class ActionEngine {
         }
     }
 
+    /// Immediately reject any queued non-status/non-stop RPC calls when the
+    /// user triggers pause or double-Esc abort so a hammering agent cannot
+    /// coast through buffered commands.
+    func abortPending(error: SafetyError) {
+        let drain = { [weak self] in
+            guard let self else { return }
+            self.cancelSessionTimers()
+            self.visualGeneration &+= 1
+            guard !self.pending.isEmpty else { return }
+            var keep: [(request: RPCRequest, completion: (RPCResponse) -> Void)] = []
+            for item in self.pending {
+                if item.request.command == "status" || item.request.command == "stop" {
+                    keep.append(item)
+                } else {
+                    let act = ActResult(ok: false, action: item.request.command,
+                                        summary: error.message, method: nil,
+                                        target: item.request.target, point: nil,
+                                        error: error.code,
+                                        controlState: self.safetyGate.state)
+                    item.completion(self.makeResponse(id: item.request.id,
+                                                      act: act, error: error.code))
+                }
+            }
+            self.pending = keep
+        }
+        if Thread.isMainThread {
+            drain()
+        } else {
+            DispatchQueue.main.async(execute: drain)
+        }
+    }
+
     private func startNextIfNeeded() {
         guard !running, !pending.isEmpty else { return }
         running = true
@@ -125,11 +157,30 @@ final class ActionEngine {
         completion(makeResponse(id: req.id, act: act, error: code))
     }
 
+    private func flashBlockedPill(error: SafetyError) {
+        guard config().showActionPill else { return }
+        let pillState: ControlState = safetyGate.state == .aborted ? .aborted : .paused
+        let hint = safetyGate.requiresHumanResume
+            ? "Blocked agent call — resume in Mark menu bar"
+            : "Confirm with user, then resume"
+        pill.show(state: pillState, text: error.message, hint: hint, autoHideAfter: 4)
+    }
+
+    private func rejectIfInterrupted(_ req: RPCRequest, action: String?,
+                                     completion: @escaping (RPCResponse) -> Void) -> Bool {
+        guard let err = safetyGate.isInterrupted() else { return false }
+        flashBlockedPill(error: err)
+        fail(req, action: action, code: err.code, message: err.message,
+             target: req.target, completion: completion)
+        return true
+    }
+
     private func beginAction(_ req: RPCRequest, action: String, pillText: String,
                              target: String?, point: CGPoint?,
                              completion: @escaping (RPCResponse) -> Void) -> Bool {
         switch safetyGate.beginAction(pillText) {
         case .failure(let err):
+            flashBlockedPill(error: err)
             let act = ActResult(ok: false, action: action, summary: err.message,
                                 method: nil, target: target,
                                 point: point.map(pointArray), error: err.code,
@@ -286,15 +337,24 @@ final class ActionEngine {
     }
 
     private func handleResume(_ req: RPCRequest, completion: @escaping (RPCResponse) -> Void) {
-        cancelSessionTimers()
-        visualGeneration &+= 1
-        safetyGate.resume()
-        stage.clear(keepCursorBriefly: false)
-        pill.hide()
-        let act = ActResult(ok: true, action: "resume", summary: "Resumed agent control",
-                            method: nil, target: nil, point: nil, error: nil,
-                            controlState: safetyGate.state)
-        completion(makeResponse(id: req.id, act: act))
+        switch safetyGate.tryResume(humanConfirmed: req.humanConfirmed == true) {
+        case .failure(let err):
+            flashBlockedPill(error: err)
+            let act = ActResult(ok: false, action: "resume",
+                                summary: "Agent control was stopped by the user (\(err.message)). Resume from the Mark menu bar or an interactive terminal.",
+                                method: nil, target: nil, point: nil,
+                                error: err.code, controlState: safetyGate.state)
+            completion(makeResponse(id: req.id, act: act, error: err.code))
+        case .success:
+            cancelSessionTimers()
+            visualGeneration &+= 1
+            stage.clear(keepCursorBriefly: false)
+            pill.hide()
+            let act = ActResult(ok: true, action: "resume", summary: "Resumed agent control",
+                                method: nil, target: nil, point: nil, error: nil,
+                                controlState: safetyGate.state)
+            completion(makeResponse(id: req.id, act: act))
+        }
     }
 
     // MARK: - Observe
@@ -349,6 +409,7 @@ final class ActionEngine {
     }
 
     private func handleSee(_ req: RPCRequest, completion: @escaping (RPCResponse) -> Void) {
+        if rejectIfInterrupted(req, action: "see", completion: completion) { return }
         let scope = req.scope ?? .window
         let interactiveOnly = req.interactiveOnly ?? true
         let maxElements = req.maxElements ?? config().maxElements
@@ -397,6 +458,7 @@ final class ActionEngine {
     // MARK: - Decision commands
 
     private func handlePick(_ req: RPCRequest, completion: @escaping (RPCResponse) -> Void) {
+        if rejectIfInterrupted(req, action: "pick", completion: completion) { return }
         guard let intent = req.intent?.trimmingCharacters(in: .whitespacesAndNewlines),
               !intent.isEmpty else {
             fail(req, action: nil, code: "missing_intent",
@@ -477,6 +539,7 @@ final class ActionEngine {
     }
 
     private func handleGuard(_ req: RPCRequest, completion: @escaping (RPCResponse) -> Void) {
+        if rejectIfInterrupted(req, action: "guard", completion: completion) { return }
         guard let actionSummary = (req.label ?? req.text ?? req.target)?
             .trimmingCharacters(in: .whitespacesAndNewlines),
               !actionSummary.isEmpty else {
@@ -515,6 +578,7 @@ final class ActionEngine {
     }
 
     private func handleVerify(_ req: RPCRequest, completion: @escaping (RPCResponse) -> Void) {
+        if rejectIfInterrupted(req, action: "verify", completion: completion) { return }
         guard let expected = (req.expected ?? req.intent ?? req.text)?
             .trimmingCharacters(in: .whitespacesAndNewlines),
               !expected.isEmpty else {

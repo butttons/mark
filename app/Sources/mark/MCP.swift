@@ -489,7 +489,10 @@ final class MCPServer {
     }
 
     private func callResume(id: Any) {
-        respondAct(id: id, req: RPCRequest(command: "resume"), timeout: 10)
+        // MCP clients can never override a physical human stop (double-Esc,
+        // mouse move, or Menu Bar Emergency Stop). They may only resume a
+        // System-1 confirmation pause after asking the user.
+        respondAct(id: id, req: RPCRequest(command: "resume", humanConfirmed: false), timeout: 10)
     }
 
     private func respondAct(id: Any, req: RPCRequest, timeout: TimeInterval = 30) {
@@ -592,6 +595,7 @@ final class MCPServer {
     private func interruptedCode(in res: RPCResponse) -> String? {
         let candidates: [String?] = [res.act?.error, res.act?.summary, res.error]
         for candidate in candidates.compactMap({ $0 }) {
+            if candidate.contains("human_resume_required") { return "human_resume_required" }
             if candidate.contains("paused_by_user") { return "paused_by_user" }
             if candidate.contains("aborted_by_user") { return "aborted_by_user" }
         }
@@ -618,6 +622,7 @@ final class MCPServer {
     }
 
     private func normalize(_ raw: String) -> String {
+        if raw.contains("human_resume_required") { return "human_resume_required" }
         if raw.contains("paused_by_user") { return "paused_by_user" }
         if raw.contains("aborted_by_user") { return "aborted_by_user" }
         return raw
@@ -625,6 +630,13 @@ final class MCPServer {
 
     private func failureText(_ code: String, _ message: String, _ state: ControlState?) -> String {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if code == "human_resume_required" {
+            var lines = ["ERROR human_resume_required: agent control was stopped by the human."]
+            if !trimmed.isEmpty && trimmed != code { lines.append(trimmed) }
+            lines.append("STOP IMMEDIATELY — MCP agents cannot unlock a human stop (double-Esc, mouse override, or Emergency Stop).")
+            lines.append("Do not retry mark_resume or any other Mark tool. Ask the user to click 'Resume Agent Control' in the Mark menu bar (or run 'mark resume' in their own terminal).")
+            return lines.joined(separator: "\n")
+        }
         if code == "destructive_action_blocked" {
             var lines = ["ERROR destructive_action_blocked: the System-1 safety guardrail paused because this action looks destructive."]
             if !trimmed.isEmpty && trimmed != code { lines.append(trimmed) }
@@ -637,8 +649,8 @@ final class MCPServer {
             let what = code == "paused_by_user" ? "paused by the user" : "stopped by the user"
             var lines = ["ERROR \(code): agent control was \(what)."]
             if !trimmed.isEmpty && trimmed != code { lines.append(trimmed) }
-            lines.append("STOP NOW — do not retry and do not perform any further computer-use actions.")
-            lines.append("Check in with the user and wait for their explicit confirmation before continuing. They can resume from the Mark menu bar or with mark_resume.")
+            lines.append("STOP NOW — do not retry, do not call mark_see, and do not call mark_resume (agents cannot override a human stop).")
+            lines.append("Check in with the user and wait until they explicitly resume from the Mark menu bar or their terminal.")
             return lines.joined(separator: "\n")
         }
         var first = "ERROR \(code)"

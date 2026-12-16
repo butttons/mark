@@ -1,4 +1,4 @@
-# Mark v0.2.3
+# Mark v0.2.4
 
 > Visible macOS computer use for coding agents — Claude, Antigravity, Pi, and any MCP client. Mark lets an agent observe the screen through macOS Accessibility and act on it with real input while a human watches every step. Apple frameworks only, zero dependencies. macOS 14+.
 
@@ -8,7 +8,7 @@
 - Alternate domain: https://getmark.dev
 - Download (signed & notarized DMG, macOS 14+): https://mark.butttons.dev/mark.dmg
 - Repository: https://github.com/butttons/mark
-- Release v0.2.3: https://github.com/butttons/mark/releases/tag/v0.2.3
+- Release v0.2.4: https://github.com/butttons/mark/releases/tag/v0.2.4
 - Agent Skill (SKILL.md): https://raw.githubusercontent.com/butttons/mark/main/skills/mark/SKILL.md
 
 ## Architecture

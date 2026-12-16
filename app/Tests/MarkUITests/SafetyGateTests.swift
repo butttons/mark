@@ -141,9 +141,65 @@ struct SafetyGateTests {
         #expect(slowGate.handlePhysicalKeyDown(
             keyCode: 53,
             modifiersEmpty: true,
-            now: t0.addingTimeInterval(0.6)) == false)
+            now: t0.addingTimeInterval(0.8)) == false)
         #expect(slowGate.state == .acting)
         #expect(slowGate.isInterrupted() == nil)
+    }
+
+    @Test("physical Esc is never misclassified as synthetic right after a synthetic click")
+    func physicalEscNotSyntheticAfterClick() {
+        let gate = SafetyGate()
+        let t0 = Date()
+        gate.noteSyntheticEvent(at: CGPoint(x: 200, y: 150), now: t0)
+        // Mouse event near synthetic point is synthetic, but physical keyDown is NOT.
+        #expect(gate.isSyntheticEvent(userData: 0, location: CGPoint(x: 200, y: 150), now: t0.addingTimeInterval(0.02)) == true)
+        #expect(gate.isSyntheticKeyEvent(userData: 0) == false)
+        #expect(gate.isSyntheticKeyEvent(userData: SafetyGate.syntheticUserData) == true)
+    }
+
+    @Test("human stops require human confirmation to resume; System-1 confirmation pauses allow agent resume")
+    func humanOnlyResumeLock() {
+        let t0 = Date()
+        let escGate = SafetyGate()
+        expectSuccess(escGate.beginAction("Click"), "from idle")
+        _ = escGate.handlePhysicalKeyDown(keyCode: 53, modifiersEmpty: true, now: t0)
+        #expect(escGate.handlePhysicalKeyDown(keyCode: 53, modifiersEmpty: true, now: t0.addingTimeInterval(0.2)) == true)
+        #expect(escGate.state == .aborted)
+        #expect(escGate.requiresHumanResume == true)
+
+        // Agent / MCP cannot self-resume a double-Esc abort.
+        if case .failure(let err) = escGate.tryResume(humanConfirmed: false) {
+            #expect(err.code == "human_resume_required")
+        } else {
+            Issue.record("expected tryResume(humanConfirmed: false) to fail after double-Esc")
+        }
+        #expect(escGate.state == .aborted)
+
+        // Human confirmation clears the lock.
+        expectSuccess(escGate.tryResume(humanConfirmed: true), "human resume after double-Esc")
+        #expect(escGate.state == .idle)
+        #expect(escGate.requiresHumanResume == false)
+
+        // Mouse-move pause also requires human resume.
+        let mouseGate = SafetyGate()
+        expectSuccess(mouseGate.beginAction("Type"), "from idle")
+        _ = mouseGate.handlePhysicalMouseMove(to: CGPoint(x: 10, y: 10), now: t0)
+        #expect(mouseGate.handlePhysicalMouseMove(to: CGPoint(x: 40, y: 10), now: t0.addingTimeInterval(0.05)) == true)
+        #expect(mouseGate.requiresHumanResume == true)
+        if case .failure(let err) = mouseGate.tryResume(humanConfirmed: false) {
+            #expect(err.code == "human_resume_required")
+        } else {
+            Issue.record("expected tryResume(humanConfirmed: false) to fail after mouse move")
+        }
+        #expect(mouseGate.state == .paused)
+
+        // System-1 confirmation pause does NOT set requiresHumanResume.
+        let confirmGate = SafetyGate()
+        confirmGate.pauseForConfirmation(reason: "Confirm destructive action (95%): Delete")
+        #expect(confirmGate.state == .paused)
+        #expect(confirmGate.requiresHumanResume == false)
+        expectSuccess(confirmGate.tryResume(humanConfirmed: false), "agent resume after user confirmed guardrail")
+        #expect(confirmGate.state == .idle)
     }
 
     @Test("resume clears paused and aborted; manualStop aborts")
