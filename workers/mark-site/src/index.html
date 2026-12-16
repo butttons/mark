@@ -3,10 +3,10 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Mark — Visible computer use for your coding agents</title>
+        <title>Mark — Let AI use your Mac. Watch every click.</title>
         <meta
             name="description"
-            content="Mark gives Claude, Antigravity, Pi, Cursor and any MCP client visible, Skydive-style macOS computer use: they see through Accessibility and act with a lime agent cursor, a live action capsule, and instant human override. Native Swift, signed & notarized, macOS 14+."
+            content="A native Mac app that gives Claude, Cursor, Pi, and other AI tools a visible cursor on your screen. Move your mouse to pause — double-tap Esc to stop. Free for macOS 14+."
         />
         <meta name="theme-color" content="#09090b" />
         <meta name="color-scheme" content="dark" />
@@ -14,20 +14,20 @@
 
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="Mark" />
-        <meta property="og:title" content="Mark — Visible computer use for your coding agents" />
+        <meta property="og:title" content="Mark — Let AI use your Mac. Watch every click." />
         <meta
             property="og:description"
-            content="Your agent sees your Mac through Accessibility and acts with a visible lime cursor, highlight box, click ripple and live action capsule. Move your mouse to pause, double-Esc to stop. macOS 14+."
+            content="Give Claude, Cursor, and other AI tools a cursor on your screen. Move your mouse to pause, double-tap Esc to stop. Free for macOS 14+."
         />
         <meta property="og:url" content="https://mark.butttons.dev/" />
         <meta property="og:image" content="https://mark.butttons.dev/og-image.png" />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content="Mark — Visible computer use for your coding agents" />
+        <meta name="twitter:title" content="Mark — Let AI use your Mac. Watch every click." />
         <meta
             name="twitter:description"
-            content="Skydive-style macOS computer use for Claude, Antigravity, Pi and any MCP client — every action visible, every action interruptible."
+            content="Let AI use your Mac — right in front of you. Move your mouse to pause, double-tap Esc to stop."
         />
         <meta name="twitter:image" content="https://mark.butttons.dev/og-image.png" />
 
@@ -51,12 +51,12 @@
                 "@context": "https://schema.org",
                 "@type": "SoftwareApplication",
                 "name": "Mark",
-                "softwareVersion": "0.2.3",
+                "softwareVersion": "0.2.4",
                 "operatingSystem": "macOS 14+",
                 "applicationCategory": "DeveloperApplication",
                 "url": "https://mark.butttons.dev/",
                 "downloadUrl": "https://mark.butttons.dev/mark.dmg",
-                "description": "Visible, Skydive-style macOS computer use for coding agents — Claude, Antigravity, Pi, Cursor and any MCP client.",
+                "description": "A native Mac app that gives Claude, Cursor, Pi, and other AI tools a visible cursor on your screen.",
                 "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
                 "author": { "@type": "Person", "name": "Yash", "url": "https://butttons.dev" }
             }
@@ -123,18 +123,32 @@
                 <div class="wrap hero-inner">
                     <p class="eyebrow" data-reveal>
                         <span class="eyebrow-dot" aria-hidden="true"></span>
-                        macOS 14+ · Native Swift · Signed &amp; Notarized · v0.2.4
+                        Free Mac app · Open source
                     </p>
                     <h1 class="hero-title" data-reveal>
-                        Visible computer use<br />
-                        <span class="grad">for your coding agents.</span>
+                        Let AI use your Mac.<br />
+                        Watch
+                        <span class="hero-target">
+                            <span class="grad">every click.</span>
+                            <span class="hero-ripple" aria-hidden="true"></span>
+                            <span class="hero-cursor" aria-hidden="true">
+                                <svg class="hero-cursor-svg" width="24" height="26" viewBox="0 0 26 28">
+                                    <path
+                                        class="arrow-halo"
+                                        d="M2 2 L2 22.2 L7.6 17.4 L11.4 25.6 L15.6 23.7 L11.9 15.7 L19.6 15.7 Z"
+                                    />
+                                    <path
+                                        class="arrow-fill"
+                                        d="M2 2 L2 22.2 L7.6 17.4 L11.4 25.6 L15.6 23.7 L11.9 15.7 L19.6 15.7 Z"
+                                    />
+                                </svg>
+                                <span class="hero-cursor-tag">Mark</span>
+                            </span>
+                        </span>
                     </h1>
                     <p class="lead" data-reveal>
-                        Claude, Antigravity, Pi, Cursor and any MCP client see your Mac through
-                        macOS Accessibility — numbered elements, not guesswork — then act with a
-                        persistent lime cursor, a live glass action capsule, and an instant human
-                        override. Move your mouse to pause. Double-tap
-                        <kbd>Esc</kbd> to stop.
+                        Give Claude, Cursor, and other AI tools a cursor on your screen.
+                        Move your mouse to pause — double-tap <kbd>Esc</kbd> to stop.
                     </p>
                     <div class="hero-ctas" data-reveal>
                         <a class="btn btn-primary btn-lg" href="/mark.dmg" download>
@@ -143,31 +157,28 @@
                                 <path d="m7 10 5 5 5-5" />
                                 <path d="M5 21h14" />
                             </svg>
-                            Download Mark.dmg
+                            Download for Mac
                         </a>
                         <a class="btn btn-ghost btn-lg" href="#install">
                             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="m4 17 6-6-6-6" />
                                 <path d="M12 19h8" />
                             </svg>
-                            Install via MCP
-                        </a>
-                        <a
-                            class="text-link"
-                            href="https://github.com/butttons/mark"
-                            target="_blank"
-                            rel="noopener"
-                        >
-                            View on GitHub <span aria-hidden="true">→</span>
+                            Quick setup
                         </a>
                     </div>
-                    <ul class="works-with" data-reveal aria-label="Works with">
-                        <li>Claude Code</li>
-                        <li>Antigravity</li>
-                        <li>Pi</li>
-                        <li>Cursor</li>
-                        <li>Any MCP client</li>
-                    </ul>
+                    <p class="hero-meta" data-reveal>
+                        macOS 14+ · Signed &amp; notarized
+                    </p>
+                    <div class="works-with-row" data-reveal>
+                        <span class="works-with-label">Works with</span>
+                        <ul class="works-with" aria-label="Works with">
+                            <li>Claude</li>
+                            <li>Cursor</li>
+                            <li>Antigravity</li>
+                            <li>Pi</li>
+                        </ul>
+                    </div>
                 </div>
             </section>
 
@@ -176,11 +187,10 @@
                 <div class="wrap">
                     <div class="section-head" data-reveal>
                         <p class="kicker">Live demo</p>
-                        <h2 id="demo-title">Watch the agent work. Take the wheel anytime.</h2>
+                        <h2 id="demo-title">Watch it work. Take over anytime.</h2>
                         <p class="section-lead">
-                            A simulated Mark session. The agent observes the AX tree, glides its
-                            cursor to the target, highlights it, clicks with a ripple — and yields
-                            the moment you move.
+                            Try it right here. Watch Mark click through apps, pause before
+                            anything risky, and stop the instant you move.
                         </p>
                     </div>
 
