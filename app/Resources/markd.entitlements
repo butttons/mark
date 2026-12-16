@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Distribution entitlements for markd: hardened runtime compatible.
+       get-task-allow (dev) is deliberately absent. TCC permissions
+       (Accessibility, Screen Recording) are granted by the user at
+       runtime via onboarding — they are NOT entitlements. -->
+  <key>com.apple.security.app-sandbox</key>
+  <false/>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+</dict>
+</plist>

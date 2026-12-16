@@ -1,0 +1,8 @@
+.build/
+dist/
+.DS_Store
+node_modules/
+.wrangler/
+.cloudflare/
+.env
+.playwright-cli

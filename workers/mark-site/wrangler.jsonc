@@ -1,0 +1,12 @@
+{
+    "name": "mark-site",
+    "compatibility_date": "2026-08-20",
+    "assets": {
+        "directory": "./src",
+    },
+    "routes": [
+        { "pattern": "mark.butttons.dev", "custom_domain": true },
+        { "pattern": "getmark.dev", "custom_domain": true },
+        { "pattern": "www.getmark.dev", "custom_domain": true },
+    ],
+}

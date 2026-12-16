@@ -1,0 +1,96 @@
+name: Release
+
+# Builds, signs, notarizes, and publishes Mark when a GitHub Release is
+# published. Secrets required (repo → Settings → Secrets and variables →
+# Actions):
+#   BUILD_CERT_BASE64     Developer ID Application .p12, base64-encoded
+#   BUILD_CERT_PASSWORD   password for the .p12
+#   NOTARY_APPLE_ID       Apple ID for notarytool
+#   NOTARY_PASSWORD       app-specific password for that Apple ID
+#  (Cloudflare deploys the site from workers/mark-site/src — the DMG is
+#   committed to workers/mark-site/src/mark.dmg so /mark.dmg stays current.)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check if DMG is already attached
+        id: check
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(sed -n 's/^public let MARK_VERSION = "\(.*\)"/\1/p' app/Sources/MarkCore/Version.swift | tail -1)
+          if gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | grep -qx "mark-$VERSION-macos-arm64.dmg"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "mark-$VERSION-macos-arm64.dmg already attached; skipping CI rebuild."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Select Xcode
+        if: steps.check.outputs.skip != 'true'
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      - name: Import signing certificate
+        if: steps.check.outputs.skip != 'true'
+        env:
+          BUILD_CERT_BASE64: ${{ secrets.BUILD_CERT_BASE64 }}
+          BUILD_CERT_PASSWORD: ${{ secrets.BUILD_CERT_PASSWORD }}
+        run: |
+          CERT_PATH=$RUNNER_TEMP/build_cert.p12
+          KEYCHAIN_PATH=$RUNNER_TEMP/build.keychain-db
+          echo -n "$BUILD_CERT_BASE64" | base64 --decode -o $CERT_PATH
+          security create-keychain -p "" $KEYCHAIN_PATH
+          security set-keychain-settings $KEYCHAIN_PATH
+          security unlock-keychain -p "" $KEYCHAIN_PATH
+          security import $CERT_PATH -k $KEYCHAIN_PATH -P "$BUILD_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "" $KEYCHAIN_PATH
+          security list-keychain -d user -s $KEYCHAIN_PATH login.keychain-db
+
+      - name: Save notarization credentials
+        if: steps.check.outputs.skip != 'true'
+        env:
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: |
+          xcrun notarytool store-credentials mark \
+            --apple-id "$NOTARY_APPLE_ID" --team-id 8LYRRJ8ZSA --password "$NOTARY_PASSWORD"
+
+      - name: Build, package, sign, notarize
+        if: steps.check.outputs.skip != 'true'
+        env:
+          BUNDLE_ID: app.mark.butttons
+        run: app/Scripts/package-app.sh
+
+      - name: Attach DMG and SHA256SUMS to the release
+        if: steps.check.outputs.skip != 'true' && github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(sed -n 's/^public let MARK_VERSION = "\(.*\)"/\1/p' app/Sources/MarkCore/Version.swift | tail -1)
+          (cd app/dist && shasum -a 256 "mark-$VERSION-macos-arm64.dmg" > SHA256SUMS)
+          gh release upload "$GITHUB_REF_NAME" \
+            "app/dist/mark-$VERSION-macos-arm64.dmg" \
+            "app/dist/SHA256SUMS" --clobber
+
+      - name: Commit DMG to the site folder
+        if: steps.check.outputs.skip != 'true' && github.event_name == 'release'
+        run: |
+          VERSION=$(sed -n 's/^public let MARK_VERSION = "\(.*\)"/\1/p' app/Sources/MarkCore/Version.swift | tail -1)
+          cp "app/dist/mark-$VERSION-macos-arm64.dmg" workers/mark-site/src/mark.dmg
+          git config user.name "mark-release-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add workers/mark-site/src/mark.dmg
+          git commit -m "release: mark $VERSION"
+          git push

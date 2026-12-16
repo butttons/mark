@@ -1,0 +1,200 @@
+# Mark v0.2.3
+
+> Visible macOS computer use for coding agents — Claude, Antigravity, Pi, and any MCP client. Mark lets an agent observe the screen through macOS Accessibility and act on it with real input while a human watches every step. Apple frameworks only, zero dependencies. macOS 14+.
+
+## Links
+
+- Website: https://mark.butttons.dev
+- Alternate domain: https://getmark.dev
+- Download (signed & notarized DMG, macOS 14+): https://mark.butttons.dev/mark.dmg
+- Repository: https://github.com/butttons/mark
+- Release v0.2.3: https://github.com/butttons/mark/releases/tag/v0.2.3
+- Agent Skill (SKILL.md): https://raw.githubusercontent.com/butttons/mark/main/skills/mark/SKILL.md
+
+## Architecture
+
+Mark has two binaries, both shipped inside `Mark.app`:
+
+- `markd` — menu-bar daemon. Owns Accessibility observation, the live `AXUIElement` snapshot cache (`e1`…`eN`), serialized action execution, the on-screen agent cursor / target highlight / click ripple / action capsule, and the passive human-override safety gate. Serves the file-based RPC inbox.
+- `mark` — CLI and stdio MCP server (`mark mcp`): the control surface agents use — `see`, `click`, `type`, `key`, `scroll`, `focus`, `open`, `pick`, `verify`, `guard`, `decision`, `stop`, `resume`, `status`.
+
+Communication is file-based: distributed notifications plus atomic RPC files under `~/.mark/rpc/` (`req/<id>.json`, `res/<id>.json`) and a heartbeat at `~/.mark/state.json`. No sockets, zero third-party dependencies — Apple frameworks only. Requires macOS 14+. The DMG is built and notarized by `app/Scripts/package-app.sh`.
+
+## Quick start
+
+```bash
+git clone https://github.com/butttons/mark
+cd mark
+(cd app && swift build)
+app/.build/debug/markd &       # menu-bar daemon (prompts for permissions on first run)
+app/.build/debug/mark status   # daemon, permissions, safety state
+app/.build/debug/mark see      # observe the frontmost window
+```
+
+Or run `Mark.app` from `/Applications`. Put the CLI on your PATH (symlinks into `~/.local/bin`) and print the MCP setup snippet with:
+
+```bash
+mark install
+```
+
+### The agent loop: observe → act → verify
+
+```bash
+mark see                             # returns numbered elements e1, e2, …
+mark click e12 --label "Save"        # act (prefer element IDs over coordinates)
+mark see                             # verify the result
+```
+
+Element IDs come from the most recent `mark see` snapshot. Re-run `mark see` after any UI change instead of reusing old IDs.
+
+## Visible presence & human override
+
+Every agent action is visible on screen through a persistent glowing orb and glass action capsule, plus:
+
+- **Agent cursor** — a distinct lime arrow (`#c5f137`) with a small dark "Mark" badge glides smoothly to the target, so you can tell it apart from your own pointer.
+- **Target highlight** — a crisp lime rounded box around the target element (or a subtle ring for raw coordinates) while the action runs.
+- **Click ripple** — an expanding ring at the click point.
+- **Action capsule / pill** — a floating glass HUD pill showing what the agent is doing (e.g. `Clicking "Save"`, `Typing …`) and paused/stopped states with hints.
+
+The human override safety gate is always active:
+
+- **Move the physical mouse** during an action → control pauses (`paused_by_user`).
+- **Double-press Esc** within 450 ms → control hard-stops (`aborted_by_user`).
+- **Menu bar → Emergency Stop** or `mark stop` stops immediately.
+- **Menu bar → Resume Agent Control** or `mark resume` re-enables control — run it only after the user explicitly confirms.
+
+Synthetic input is tagged so Mark never pauses on its own events. When interrupted, `mark` exits non-zero with `paused_by_user` / `aborted_by_user`; MCP tools return `isError: true`; Pi tools return an `isError: true` result telling the model to **stop now, not retry, and check in with the user**.
+
+Settings toggles: `Show animated agent cursor`, `Show floating action pill`, `Pause on mouse movement`, `Stop on double-Esc`.
+
+## Tools (MCP & Pi — 13)
+
+`mark mcp` serves JSON-RPC 2.0 over stdio with these tools. `.pi/extensions/mark.ts` registers the same thirteen Pi tools, shelling out to the Mark CLI.
+
+| Tool | What it does |
+|---|---|
+| `mark_see` | Observe app/window/screen, optionally with a screenshot image block. |
+| `mark_click` | Click an element ID, coordinates, or `intent` (System-1 pick; left/right, single/double, modifiers, `forceCGEvent`, `confirm`). |
+| `mark_type` | Type text, optionally focusing a target, clearing, submitting, and confirming destructive actions. |
+| `mark_key` | Press a key combo (optionally `confirm` for guarded destructive actions). |
+| `mark_scroll` | Scroll by direction/amount or explicit dx/dy. |
+| `mark_focus` | Focus an app and optionally a window title. |
+| `mark_open` | Open a URL, file path, or app. |
+| `mark_pick` | Fast System-1 element picker (`Choice` over observed elements). |
+| `mark_verify` | Fast System-1 post-action verifier (`Noul` against live AX state). |
+| `mark_guard` | Pre-flight destructive-action check (`Noul`). |
+| `mark_status` | Daemon, permissions, and safety override state. |
+| `mark_stop` | Stop/abort agent control immediately. |
+| `mark_resume` | Resume control (after user confirmation). |
+
+`mark_see` returns compact text and, when a screenshot is returned and readable, appends an MCP `image` content block (`base64`, `image/png`). Failures — especially `paused_by_user`, `aborted_by_user`, and `destructive_action_blocked` — return `isError: true` with guidance to stop and check in with the user.
+
+## MCP setup
+
+```bash
+npx add-mcp "$(which mark) mcp" --name mark -g -y
+```
+
+Or add it by hand to your MCP config:
+
+```json
+{
+  "mcpServers": {
+    "mark": { "command": "/path/to/mark", "args": ["mcp"] }
+  }
+}
+```
+
+`mark install` prints this snippet with the resolved binary path.
+
+## Pi setup
+
+`.pi/extensions/mark.ts` registers the 13 Pi tools. It is auto-loaded for Pi sessions inside the Mark repo; elsewhere install it with:
+
+```bash
+pi install git:github.com/butttons/mark
+```
+
+It finds the CLI via `MARK_BIN`, then `PATH`, `~/.local/bin/mark`, `/usr/local/bin/mark`, and finally `app/.build/debug/mark` in a dev checkout. `mark_see` calls `mark see --json`; when `screenshot: true` and a `screenshotPath` is returned, it reads the PNG and returns both text and an image content block (`base64`, `image/png`). Prompt guidelines on `mark_see` and `mark_click` teach the **observe → act → verify** loop, preferring element IDs over coordinates, and tell Pi to halt and ask the user immediately on `paused_by_user` / `aborted_by_user`.
+
+## CLI reference
+
+`--json` is accepted anywhere in the arguments for machine-readable output. Failures exit non-zero and include clear error codes.
+
+```bash
+mark see [--app <name>] [--scope window|screen|app] [--shot] [--all] [--max <N>] [--json]
+mark click [<id|x,y>] [--intent <text>] [--right] [--double] [--mods cmd,shift] [--cgevent] [--confirm] [--label "..."] [--json]
+mark type <text> [--target <id>] [--clear] [--submit] [--confirm] [--label "..."] [--json]
+mark key <combo> [--confirm] [--label "..."] [--json]
+mark scroll <up|down|left|right> [--amount <N>] [--target <id|x,y>] [--dx <N>] [--dy <N>] [--json]
+mark focus <app> [--window <title>] [--json]
+mark open <url-or-app> [--json]
+mark pick <intent> [--app <name>] [--refresh] [--json]
+mark verify <expected> [--app <name>] [--json]
+mark guard <action> [--app <name>] [--json]
+mark decision [--enable|--disable] [--url <url>] [--model <model>] [--auth-header <name>] [--token <token>|--clear-token] [--guard on|off] [--threshold <0..1>] [--json]
+mark stop [--json]
+mark resume [--json]
+mark status [--json]
+mark settings
+mark install
+mark mcp
+mark --version | -V
+```
+
+- **`see`** — observe the frontmost app window by default. Returns a compact tree of numbered elements (`[e1] Button "Save" @ (420,180 80x28) [AXPress]`). `--all` includes non-interactive elements; `--shot` captures a PNG and prints `SCREENSHOT: <path>` in text mode (`screenshotPath` in `--json`, which prints the full `ObserveResult` JSON).
+- **`click`** — accepts an element ID (`e12`), Quartz screen coordinates (`420,180` or `420 180`), or `--intent <text>` without a positional target. Uses the element's `AXPress` action when possible, otherwise synthesizes a `CGEvent` click (and always uses `CGEvent` with `--right`, `--double`, `--mods`, or `--cgevent`). `--confirm` bypasses the destructive-action safety guard after the user explicitly confirmed.
+- **`type`** — types into the focused element or `--target <id>`; `--clear` selects all + deletes first, `--submit` presses Return afterwards; `--confirm` confirms a guarded destructive action.
+- **`key`** — press a combo: `cmd+k`, `cmd+shift+p`, `return`, `escape`, `tab`, `f5`, etc.; `--confirm` confirms a guarded destructive action.
+- **`scroll`** — scroll a direction with `--amount`, or pass explicit `--dx` / `--dy`; optionally target an element or coordinates.
+- **`focus`** — activate an app, optionally raising a window whose title contains `--window`.
+- **`open`** — open a URL, file path, or app name/bundle id.
+- **`pick`** — ask the System-1 decision model to pick an element id for an intent from the live observation (`--refresh` forces a fresh snapshot).
+- **`verify`** — ask the System-1 decision model whether an expected outcome is currently achieved on screen.
+- **`guard`** — pre-flight destructive-action check; reports probability, threshold, and blocked.
+- **`decision`** — read/update the decision-model config (`--enable`, `--disable`, `--url`, `--model`, `--auth-header`, `--token` / `--clear-token`, `--guard on|off`, `--threshold 0..1`). Never prints the raw token.
+- **`stop` / `resume`** — emergency stop and explicit resume.
+- **`status`** — daemon version, control state (`idle` / `acting` / `paused` / `aborted`), permissions, cached elements, and pause reason. Falls back to a clear "not running" message with how to start the daemon.
+- **`settings`** — open the Mark settings window.
+- **`install`** — symlink the CLI into PATH and print setup instructions.
+- **`mcp`** — run the stdio MCP server.
+- **`--version` / `-V`** — print `mark <MARK_VERSION>`.
+
+## Optional System-1 decision layer (Kev / TypeSafe Jev / Cloudflare Clef)
+
+Mark can optionally call a fast System-1 decision model over the shared `POST <baseURL>/v1/systemone` API (typed `noul`, `choice`, and `score` questions). It works with local **Kev** (default `http://localhost:8000`), **TypeSafe Jev** (e.g. `https://api.typesafe.ai`, or a proxy endpoint with `--auth-header X-Authorization`), and **Cloudflare Clef** (your deployment URL). It is **disabled by default**.
+
+```bash
+mark decision --enable --url http://localhost:8000 --model jev-latest
+mark pick "Save button"                 # element id + confidence + top candidates
+mark click --intent "Save button"       # pick and click in one step
+mark verify "dialog closed"              # post-action Noul check against live AX state
+mark guard "Delete repository"           # pre-flight destructive-action check
+```
+
+- **`pick`** — observes the live AX tree and runs a `choice` question over the elements plus a `none` option. Returns `elementId`, label, confidence, and top candidate probabilities. `click --intent <text>` resolves the intent and clicks in one step; it fails with `element_not_found` when the model is not confident (confidence < 0.45).
+- **`verify`** — asks a `noul` question whether the expected outcome is true in the current observation; returns `achieved` and probability.
+- **`guard`** — asks a `noul` question whether an action is destructive, irreversible, financial, or sends to an external party; returns probability, threshold, and `blocked`.
+- **Destructive-action guardrail** — when the decision model is enabled, `click` / `type` / `key` run the guard first (toggle with `--guard on|off`, default threshold `0.75`). If an action looks destructive, `markd` pauses the safety gate with `destructive_action_blocked` and the action pill shows why. The agent must stop, ask the user for explicit confirmation, then run `mark resume` and retry with `--confirm` (`confirm: true` in MCP/Pi tools). Guard network errors fail open (logged, action proceeds), while `pick` / `verify` fail with a clear error when the model is unreachable.
+- **Configuration** — `mark decision` reads/updates `config.decision` in `~/.config/mark/config.json`. Tokens resolve in order: config `apiKey` > `MARK_DECISION_TOKEN` > `TYPESAFE_API_KEY` > `JEV_API_KEY`. `mark decision` never prints the raw token — only `token: set (config)` / `set (env)` / `none`. `markd` reloads decision config on each call, so changes apply without a restart.
+
+## Permissions
+
+Grant both to **Mark** (and to your terminal if you run `markd` from a shell) in **System Settings → Privacy & Security**:
+
+- **Accessibility** — required to read the UI tree and perform actions. Without it, `mark see` / actions fail with `ax_not_trusted` and `mark status` reports `accessibility: MISSING`.
+- **Screen Recording** — required for `--shot` / `screenshot: true` captures. Without it screenshots are skipped (never black), and `mark status` reports `screen capture: MISSING`.
+
+`mark status` (or the menu bar **Permissions** item) is the quickest way to verify both.
+
+## Files
+
+```
+~/.config/mark/config.json   preferences: launchAtLogin, onboarded, showCursor,
+                             showActionPill, pauseOnMouseMove, doubleEscAbort, maxElements,
+                             decision (enabled, baseURL, model, authHeader, apiKey,
+                             guardDestructive, destructiveThreshold, timeoutSeconds)
+~/.mark/state.json           daemon liveness + control state
+~/.mark/rpc/                 request/response files (req/<id>.json, res/<id>.json)
+~/.mark/captures/            screenshots from `mark see --shot`
+```
