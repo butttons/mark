@@ -15,7 +15,7 @@ ripple, and moving your physical mouse or double-pressing `Esc` pauses or stops
 the agent immediately.
 
 Apple frameworks only, zero runtime dependencies. macOS 14+.  
-Website & live interactive demos: [mark.butttons.dev](https://mark.butttons.dev)
+Website & live interactive demos: [getmark.dev](https://getmark.dev)
 
 ## Let your agent set it up
 
@@ -47,7 +47,7 @@ missing.
 
 ### Prebuilt macOS app (recommended — signed & Apple notarized)
 
-Download directly from [mark.butttons.dev/mark.dmg](https://mark.butttons.dev/mark.dmg)
+Download directly from [getmark.dev/mark.dmg](https://getmark.dev/mark.dmg)
 or grab the latest GitHub Release with `SHA256SUMS` verification:
 
 ```sh

@@ -4,9 +4,9 @@
 
 If a user asks you to install or wire up Mark on macOS 14+:
 
-1. **Install signed & notarized `Mark.app` + CLI** (from latest release or `https://mark.butttons.dev/mark.dmg`):
+1. **Install signed & notarized `Mark.app` + CLI** (from latest release or `https://getmark.dev/mark.dmg`):
    ```sh
-   curl -fsSLO https://mark.butttons.dev/mark.dmg
+   curl -fsSLO https://getmark.dev/mark.dmg
    hdiutil attach mark.dmg -nobrowse -quiet
    cp -R /Volumes/Mark/Mark.app /Applications/Mark.app
    hdiutil detach /Volumes/Mark -quiet
